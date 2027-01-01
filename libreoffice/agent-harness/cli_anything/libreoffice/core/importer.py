@@ -6,7 +6,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from defusedxml.ElementTree import fromstring as _defused_fromstring
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from cli_anything.libreoffice.core.document import create_document
 from cli_anything.libreoffice.utils.lo_backend import convert
@@ -130,7 +130,14 @@ def import_odf(
     except ET.ParseError as e:
         raise ValueError(f"Invalid ODF content.xml in: {path}") from e
     if inferred_type == "writer":
-        project["content"] = _parse_writer_content(root)
+        numbered = _numbered_list_styles(root)
+        if parsed.get("styles_xml"):
+            try:
+                styles_root = _defused_fromstring(parsed["styles_xml"])
+            except ET.ParseError as e:
+                raise ValueError(f"Invalid ODF styles.xml in: {path}") from e
+            numbered |= _numbered_list_styles(styles_root)
+        project["content"] = _parse_writer_content(root, numbered)
     elif inferred_type == "calc":
         project["sheets"] = _parse_calc_content(root)
         if not project["sheets"]:
@@ -176,7 +183,21 @@ def _apply_metadata(project: Dict[str, Any], meta_xml: str, source_path: str) ->
             metadata[key] = elem.text
 
 
-def _parse_writer_content(root: ET.Element) -> List[Dict[str, Any]]:
+def _numbered_list_styles(root: ET.Element) -> Set[str]:
+    """Return the names of list styles whose first level is numbered."""
+    names = set()
+    for style in root.iter(_q("text", "list-style")):
+        for level in _children_by_local(style, "list-level-style-number"):
+            # An empty num-format means the level shows no number.
+            if (_int_attr(level, "text", "level", default=1) == 1
+                    and _attr(level, "style", "num-format")):
+                names.add(_attr(style, "style", "name"))
+    return names
+
+
+def _parse_writer_content(
+    root: ET.Element, numbered_styles: Set[str],
+) -> List[Dict[str, Any]]:
     body = root.find(_q("office", "body"))
     text_root = body.find(_q("office", "text")) if body is not None else None
     if text_root is None:
@@ -202,9 +223,10 @@ def _parse_writer_content(root: ET.Element) -> List[Dict[str, Any]]:
         elif local == "list":
             items = _parse_list_items(child)
             if items:
+                is_numbered = _attr(child, "text", "style-name") in numbered_styles
                 content.append({
                     "type": "list",
-                    "list_style": "bullet",
+                    "list_style": "number" if is_numbered else "bullet",
                     "items": items,
                 })
         elif local == "table":

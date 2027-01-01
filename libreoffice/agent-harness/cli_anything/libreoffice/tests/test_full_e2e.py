@@ -849,6 +849,28 @@ class TestWriterToDOCX:
             assert any("document.xml" in n for n in names), "Missing document.xml in DOCX"
         print(f"\n  DOCX output: {result['output']} ({result['file_size']:,} bytes)")
 
+    def test_list_styles_survive_docx_round_trip(self, tmp_dir):
+        proj = create_document(doc_type="writer", name="Lists")
+        add_list(proj, items=["First", "Second"], list_style="number")
+        add_paragraph(proj, text="Between")
+        add_list(proj, items=["Point A", "Point B"], list_style="bullet")
+        add_paragraph(proj, text="Between")
+        add_list(proj, items=["Restart"], list_style="number")
+
+        docx_path = os.path.join(tmp_dir, "lists.docx")
+        export(proj, docx_path, preset="docx", overwrite=True)
+        odt_path = os.path.join(tmp_dir, "lists.odt")
+        export(proj, odt_path, preset="odt", overwrite=True)
+
+        for path in (odt_path, docx_path):
+            imported = importer_mod.import_document(path)
+            lists = [i for i in imported["content"] if i["type"] == "list"]
+            assert [(i["list_style"], i["items"]) for i in lists] == [
+                ("number", ["First", "Second"]),
+                ("bullet", ["Point A", "Point B"]),
+                ("number", ["Restart"]),
+            ]
+
 
 class TestCalcToXLSX:
     """True E2E: Calc spreadsheet -> ODS -> XLSX via LibreOffice headless."""

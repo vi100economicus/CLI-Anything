@@ -194,13 +194,39 @@ def _add_paragraph_element(parent: ET.Element, auto_styles: ET.Element,
 def _add_list_element(parent: ET.Element, auto_styles: ET.Element,
                       item: Dict, style_counter: list) -> None:
     """Add a list element to the content."""
-    list_style = item.get("style", "bullet")
     list_elem = ET.SubElement(parent, _ns("text", "list"))
+
+    # LibreOffice renders lists without a style as bullets, so only numbered
+    # lists need one. Each list gets its own style so numbering restarts at 1.
+    if item.get("list_style", "bullet") == "number":
+        style_name = f"L_auto{style_counter[0]}"
+        style_counter[0] += 1
+        list_elem.set(_nsattr("text", "style-name"), style_name)
+        _create_number_list_auto_style(auto_styles, style_name)
 
     for list_item in item.get("items", []):
         li = ET.SubElement(list_elem, _ns("text", "list-item"))
         para = ET.SubElement(li, _ns("text", "p"))
         para.text = str(list_item)
+
+
+def _create_number_list_auto_style(auto_styles: ET.Element, name: str) -> None:
+    """Create an automatic list style numbered 1., 2., 3., ..."""
+    style_el = ET.SubElement(auto_styles, _ns("text", "list-style"))
+    style_el.set(_nsattr("style", "name"), name)
+
+    level = ET.SubElement(style_el, _ns("text", "list-level-style-number"))
+    level.set(_nsattr("text", "level"), "1")
+    level.set(_nsattr("style", "num-format"), "1")
+    level.set(_nsattr("style", "num-suffix"), ".")
+
+    props = ET.SubElement(level, _ns("style", "list-level-properties"))
+    props.set(_nsattr("text", "list-level-position-and-space-mode"),
+              "label-alignment")
+    align = ET.SubElement(props, _ns("style", "list-level-label-alignment"))
+    align.set(_nsattr("text", "label-followed-by"), "listtab")
+    align.set(_nsattr("fo", "text-indent"), "-0.635cm")
+    align.set(_nsattr("fo", "margin-left"), "1.27cm")
 
 
 def _add_table_element(parent: ET.Element, auto_styles: ET.Element,
